@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const { Client } = require('ssh2');
 
+const PUBKEY_REGEX = /^[A-Za-z0-9+/]{43}=$/;
+
 const app = express();
 const PORT = process.env.PORT || 8080;
 
@@ -163,11 +165,10 @@ app.post('/api/peers', async (req, res) => {
       return res.status(400).json({ error: 'Client public key (base64) is required' });
     }
 
-    // Validate base64 key is 44 chars (32 bytes base64-encoded)
-    const keyBuffer = Buffer.from(publicKey, 'base64');
-    if (keyBuffer.length !== 32) {
+    // Validate base64 key is exactly 44 chars (32 bytes base64-encoded)
+    if (!PUBKEY_REGEX.test(publicKey)) {
       return res.status(400).json({
-        error: 'Invalid public key: must be 32 bytes (Curve25519)',
+        error: 'Invalid public key: must be a valid 32-byte base64 string (Curve25519)',
       });
     }
 
@@ -241,6 +242,10 @@ app.get('/api/peers', (_req, res) => {
 app.delete('/api/peers/:publicKey', async (req, res) => {
   const { publicKey } = req.params;
   const decoded = decodeURIComponent(publicKey);
+
+  if (!PUBKEY_REGEX.test(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key format' });
+  }
 
   if (!peers.has(decoded)) {
     return res.status(404).json({ error: 'Peer not found' });
