@@ -119,6 +119,12 @@ async function applyPeerToServer(publicKey, presharedKey, assignedIP) {
 // Remove a peer from the live WireGuard interface via SSH
 // ---------------------------------------------------------------------------
 async function removePeerFromServer(publicKey) {
+  // Validate public key format to prevent command injection
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey)) {
+    console.error(`⚠️  SSH remove failed: Invalid public key format`);
+    return { success: false, error: 'Invalid public key format' };
+  }
+
   try {
     await sshExec(`sudo wg set ${WG_INTERFACE} peer ${publicKey} remove`);
     console.log(`✅ Peer ${publicKey.substring(0, 8)}... removed from ${WG_INTERFACE}`);
@@ -241,6 +247,10 @@ app.get('/api/peers', (_req, res) => {
 app.delete('/api/peers/:publicKey', async (req, res) => {
   const { publicKey } = req.params;
   const decoded = decodeURIComponent(publicKey);
+
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key format' });
+  }
 
   if (!peers.has(decoded)) {
     return res.status(404).json({ error: 'Peer not found' });
