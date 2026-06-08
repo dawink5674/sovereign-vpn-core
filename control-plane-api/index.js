@@ -89,6 +89,11 @@ function sshExec(command, stdinData = null) {
 // Uses `wg set` which adds the peer without restarting the interface
 // ---------------------------------------------------------------------------
 async function applyPeerToServer(publicKey, presharedKey, assignedIP) {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey)) {
+    console.error(`⚠️  SSH apply failed: Invalid public key format`);
+    return { success: false, error: 'Invalid public key format' };
+  }
+
   try {
     // wg set requires the preshared key via a file/pipe
     // We use a temp file approach: echo key > /tmp/psk && wg set ... && rm /tmp/psk
@@ -119,6 +124,11 @@ async function applyPeerToServer(publicKey, presharedKey, assignedIP) {
 // Remove a peer from the live WireGuard interface via SSH
 // ---------------------------------------------------------------------------
 async function removePeerFromServer(publicKey) {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey)) {
+    console.error(`⚠️  SSH remove failed: Invalid public key format`);
+    return { success: false, error: 'Invalid public key format' };
+  }
+
   try {
     await sshExec(`sudo wg set ${WG_INTERFACE} peer ${publicKey} remove`);
     console.log(`✅ Peer ${publicKey.substring(0, 8)}... removed from ${WG_INTERFACE}`);
