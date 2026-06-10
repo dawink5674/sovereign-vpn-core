@@ -163,7 +163,14 @@ app.post('/api/peers', async (req, res) => {
       return res.status(400).json({ error: 'Client public key (base64) is required' });
     }
 
-    // Validate base64 key is 44 chars (32 bytes base64-encoded)
+    // Validate base64 key is 44 chars (32 bytes base64-encoded) and strictly formatted
+    const base64Regex = /^[A-Za-z0-9+/]{43}=$/;
+    if (!base64Regex.test(publicKey)) {
+      return res.status(400).json({
+        error: 'Invalid public key format: must be 44-character base64 string',
+      });
+    }
+
     const keyBuffer = Buffer.from(publicKey, 'base64');
     if (keyBuffer.length !== 32) {
       return res.status(400).json({
@@ -241,6 +248,11 @@ app.get('/api/peers', (_req, res) => {
 app.delete('/api/peers/:publicKey', async (req, res) => {
   const { publicKey } = req.params;
   const decoded = decodeURIComponent(publicKey);
+
+  const base64Regex = /^[A-Za-z0-9+/]{43}=$/;
+  if (!base64Regex.test(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key format' });
+  }
 
   if (!peers.has(decoded)) {
     return res.status(404).json({ error: 'Peer not found' });
