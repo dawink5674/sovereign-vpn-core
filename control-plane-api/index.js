@@ -10,6 +10,7 @@ const SERVER_PUBLIC_KEY = process.env.SERVER_PUBLIC_KEY || 'G1ReQCSgRG/MdfF5/SMr
 const SERVER_ENDPOINT = process.env.SERVER_ENDPOINT || '35.206.67.49:51820';
 const VPN_SUBNET = '10.66.66';
 const DNS_SERVERS = '1.1.1.1, 1.0.0.1';
+const API_KEY = process.env.API_KEY;
 
 // SSH config for WireGuard server — set as Cloud Run env vars
 const WG_SSH_HOST = process.env.WG_SSH_HOST || '35.206.67.49';
@@ -19,6 +20,26 @@ const WG_SSH_KEY = process.env.WG_SSH_KEY || ''; // base64-encoded private key
 const WG_INTERFACE = process.env.WG_INTERFACE || 'wg0';
 
 app.use(express.json());
+
+const requireAuth = (req, res, next) => {
+  if (!API_KEY) {
+    return res.status(500).json({ error: 'Server configuration error: API_KEY is missing' });
+  }
+
+  const providedKey = req.headers['x-api-key'];
+  if (!providedKey || typeof providedKey !== 'string') {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid X-API-Key header' });
+  }
+
+  const keyBuffer = Buffer.from(API_KEY);
+  const providedBuffer = Buffer.from(providedKey);
+
+  if (keyBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(keyBuffer, providedBuffer)) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid API Key' });
+  }
+
+  next();
+};
 
 // In-memory peer store (replace with Firestore in production)
 const peers = new Map();
@@ -151,7 +172,7 @@ app.get('/api/health', (_req, res) => {
 // After registration, the peer is automatically applied to the WireGuard
 // server via SSH so traffic can flow immediately.
 // ---------------------------------------------------------------------------
-app.post('/api/peers', async (req, res) => {
+app.post('/api/peers', requireAuth, async (req, res) => {
   try {
     const { name, publicKey } = req.body;
 
@@ -224,7 +245,7 @@ app.post('/api/peers', async (req, res) => {
 // ---------------------------------------------------------------------------
 // GET /api/peers — List all active peers (no secrets exposed)
 // ---------------------------------------------------------------------------
-app.get('/api/peers', (_req, res) => {
+app.get('/api/peers', requireAuth, (_req, res) => {
   const peerList = Array.from(peers.values()).map(({ name, publicKey, assignedIP, createdAt }) => ({
     name,
     publicKey,
@@ -238,7 +259,7 @@ app.get('/api/peers', (_req, res) => {
 // ---------------------------------------------------------------------------
 // DELETE /api/peers/:publicKey — Revoke a peer
 // ---------------------------------------------------------------------------
-app.delete('/api/peers/:publicKey', async (req, res) => {
+app.delete('/api/peers/:publicKey', requireAuth, async (req, res) => {
   const { publicKey } = req.params;
   const decoded = decodeURIComponent(publicKey);
 
