@@ -164,8 +164,10 @@ app.post('/api/peers', async (req, res) => {
     }
 
     // Validate base64 key is 44 chars (32 bytes base64-encoded)
+    // Buffer.from ignores invalid chars, so we also need strict regex validation
+    // to prevent command injection payloads bypassing the length check.
     const keyBuffer = Buffer.from(publicKey, 'base64');
-    if (keyBuffer.length !== 32) {
+    if (keyBuffer.length !== 32 || !/^[A-Za-z0-9+/]{43}=$/.test(publicKey)) {
       return res.status(400).json({
         error: 'Invalid public key: must be 32 bytes (Curve25519)',
       });
@@ -241,6 +243,11 @@ app.get('/api/peers', (_req, res) => {
 app.delete('/api/peers/:publicKey', async (req, res) => {
   const { publicKey } = req.params;
   const decoded = decodeURIComponent(publicKey);
+
+  // Validate format to prevent injection attacks during removal
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key format' });
+  }
 
   if (!peers.has(decoded)) {
     return res.status(404).json({ error: 'Peer not found' });
