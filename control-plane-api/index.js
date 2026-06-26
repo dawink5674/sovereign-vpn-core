@@ -20,6 +20,30 @@ const WG_INTERFACE = process.env.WG_INTERFACE || 'wg0';
 
 app.use(express.json());
 
+// Authentication middleware for administrative endpoints
+function requireAuth(req, res, next) {
+  const apiKey = process.env.API_KEY;
+  if (!apiKey) {
+    return res.status(500).json({ error: 'Server misconfiguration: API_KEY is missing' });
+  }
+
+  const providedKey = req.headers['x-api-key'];
+  if (typeof providedKey !== 'string') {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid X-API-Key header' });
+  }
+
+  const expectedBuffer = Buffer.from(apiKey);
+  const providedBuffer = Buffer.from(providedKey);
+
+  if (expectedBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid API key' });
+  }
+
+  next();
+}
+
+app.use('/api/peers', requireAuth);
+
 // In-memory peer store (replace with Firestore in production)
 const peers = new Map();
 let nextIP = 2; // .1 is the server
