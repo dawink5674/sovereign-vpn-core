@@ -130,6 +130,33 @@ async function removePeerFromServer(publicKey) {
 }
 
 // ---------------------------------------------------------------------------
+// Authentication Middleware
+// ---------------------------------------------------------------------------
+const API_KEY = process.env.API_KEY;
+
+function requireAuth(req, res, next) {
+  if (!API_KEY) {
+    return res.status(500).json({ error: 'Internal Server Error: API_KEY is not configured' });
+  }
+
+  const providedKey = req.headers['x-api-key'];
+  if (!providedKey || typeof providedKey !== 'string') {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid X-API-Key header' });
+  }
+
+  const expectedBuffer = Buffer.from(API_KEY);
+  const providedBuffer = Buffer.from(providedKey);
+
+  if (expectedBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid API Key' });
+  }
+
+  next();
+}
+
+app.use('/api/peers', requireAuth);
+
+// ---------------------------------------------------------------------------
 // Health check — Cloud Run readiness probe
 // ---------------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {
