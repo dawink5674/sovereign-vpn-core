@@ -143,6 +143,32 @@ app.get('/api/health', (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Require API Key authentication for all /api/peers endpoints
+// ---------------------------------------------------------------------------
+function requireAuth(req, res, next) {
+  const expectedKey = process.env.API_KEY;
+  if (!expectedKey) {
+    return res.status(500).json({ error: 'Server misconfiguration: API_KEY is not set' });
+  }
+
+  const providedKey = req.headers['x-api-key'];
+  if (typeof providedKey !== 'string') {
+    return res.status(401).json({ error: 'Unauthorized: missing or invalid X-API-Key header' });
+  }
+
+  const expectedBuffer = Buffer.from(expectedKey);
+  const providedBuffer = Buffer.from(providedKey);
+
+  if (expectedBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+    return res.status(401).json({ error: 'Unauthorized: invalid API key' });
+  }
+
+  next();
+}
+
+app.use('/api/peers', requireAuth);
+
+// ---------------------------------------------------------------------------
 // POST /api/peers — Zero-Trust peer provisioning
 //
 // The client generates its own keypair locally and sends ONLY the public key.
