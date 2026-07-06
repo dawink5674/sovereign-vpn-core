@@ -143,6 +143,36 @@ app.get('/api/health', (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Authentication Middleware for Administrative Endpoints
+// ---------------------------------------------------------------------------
+const requireAuth = (req, res, next) => {
+  const API_KEY = process.env.API_KEY;
+  if (!API_KEY) {
+    return res.status(500).json({ error: 'Server authentication not configured' });
+  }
+
+  const providedKey = req.headers['x-api-key'];
+  if (typeof providedKey !== 'string') {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
+  }
+
+  const expectedKeyBuffer = Buffer.from(API_KEY);
+  const providedKeyBuffer = Buffer.from(providedKey);
+
+  if (expectedKeyBuffer.length !== providedKeyBuffer.length) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid API key' });
+  }
+
+  if (!crypto.timingSafeEqual(expectedKeyBuffer, providedKeyBuffer)) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid API key' });
+  }
+
+  next();
+};
+
+app.use('/api/peers', requireAuth);
+
+// ---------------------------------------------------------------------------
 // POST /api/peers — Zero-Trust peer provisioning
 //
 // The client generates its own keypair locally and sends ONLY the public key.
