@@ -55,7 +55,7 @@ data class LogEntry(
 )
 
 // Folded navigation destinations
-enum class FoldedPage { CONNECTION, TUNNEL_STATUS, ROUTING_LOG, THREAT_MAP }
+enum class FoldedPage { CONNECTION, TUNNEL_STATUS, ROUTING_LOG, REALM_MAP }
 
 // ---------------------------------------------------------------------------
 // Dashboard Screen — adaptive for Pixel 10 Pro Fold
@@ -75,7 +75,7 @@ fun VpnDashboardScreen(
     val initialState = remember { vpnManager.getTunnelState() }
     var vpnState by remember { mutableStateOf(initialState) }
     var statusMessage by remember {
-        mutableStateOf(if (initialState == Tunnel.State.UP) "Connected" else "Disconnected")
+        mutableStateOf(if (initialState == Tunnel.State.UP) "Moat secure" else "Drawbridge raised")
     }
     var isRegistered by remember { mutableStateOf(vpnManager.isRegistered()) }
 
@@ -188,13 +188,13 @@ fun VpnDashboardScreen(
     fun doToggle() {
         scope.launch {
             try {
-                statusMessage = "Connecting..."
+                statusMessage = "Lowering drawbridge..."
                 addLog("Initiating tunnel...", LogType.INFO)
                 val result = vpnManager.toggleTunnel()
                 if (result.isSuccess) {
                     val newState = result.getOrNull() ?: Tunnel.State.DOWN
                     vpnState = newState
-                    statusMessage = if (newState == Tunnel.State.UP) "Connected" else "Disconnected"
+                    statusMessage = if (newState == Tunnel.State.UP) "Moat secure" else "Drawbridge raised"
                     addLog("Tunnel state: $newState", LogType.INFO)
                     if (newState == Tunnel.State.UP) {
                         vpnManager.getCurrentTunnel()?.let { networkMonitor.startMonitoring(it) }
@@ -252,13 +252,13 @@ fun VpnDashboardScreen(
         scope.launch {
             statusMessage = "Registering..."
             addLog("Registering device...", LogType.INFO)
-            val result = vpnManager.registerDevice("Pixel 10 Pro Fold")
+            val result = vpnManager.registerDevice("Sovereign Keep Device")
             if (result.isSuccess) {
                 isRegistered = true
-                statusMessage = "Registered — Ready"
-                addLog("Device registered with server", LogType.INFO)
+                statusMessage = "Fealty sworn — Keep ready"
+                addLog("Credentials issued by the Keep", LogType.INFO)
             } else {
-                statusMessage = "Registration failed"
+                statusMessage = "Fealty refused"
                 addLog("ERROR: ${result.exceptionOrNull()?.message}", LogType.ERROR)
             }
         }
@@ -334,12 +334,12 @@ private fun ExpandedLayout(
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        "DRAGON SCALE",
+                        "SOVEREIGN KEEP",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            letterSpacing = 4.sp,
+                            letterSpacing = 3.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = DragonCyan
+                        color = KeepGold
                     )
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -356,7 +356,7 @@ private fun ExpandedLayout(
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Left pane — Controls
+            // Left pane — Keep Gate
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -373,7 +373,7 @@ private fun ExpandedLayout(
                 )
             }
 
-            // Right pane — Swipeable: Tunnel Status | Routing Log | Threat Map
+            // Right pane — Battlement | Scribe's Log | Realm Map
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -433,31 +433,31 @@ private fun FoldedLayout(
             ) {
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    "DRAGON SCALE",
+                    "SOVEREIGN KEEP",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.titleMedium.copy(
-                        letterSpacing = 3.sp,
+                        letterSpacing = 2.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = DragonCyan
+                    color = KeepGold
                 )
                 HorizontalDivider(color = SurfaceCard, modifier = Modifier.padding(horizontal = 16.dp))
                 Spacer(Modifier.height(8.dp))
 
-                DrawerMenuItem("🐉", "Connection", currentPage == FoldedPage.CONNECTION) {
+                DrawerMenuItem("🏰", "Keep Gate", currentPage == FoldedPage.CONNECTION) {
                     currentPage = FoldedPage.CONNECTION
                     scope.launch { drawerState.close() }
                 }
-                DrawerMenuItem("🔒", "Tunnel Status", currentPage == FoldedPage.TUNNEL_STATUS) {
+                DrawerMenuItem("🛡️", "Battlement Status", currentPage == FoldedPage.TUNNEL_STATUS) {
                     currentPage = FoldedPage.TUNNEL_STATUS
                     scope.launch { drawerState.close() }
                 }
-                DrawerMenuItem("📊", "Routing Log", currentPage == FoldedPage.ROUTING_LOG) {
+                DrawerMenuItem("📜", "Scribe's Log", currentPage == FoldedPage.ROUTING_LOG) {
                     currentPage = FoldedPage.ROUTING_LOG
                     scope.launch { drawerState.close() }
                 }
-                DrawerMenuItem("🗺️", "Threat Map", currentPage == FoldedPage.THREAT_MAP) {
-                    currentPage = FoldedPage.THREAT_MAP
+                DrawerMenuItem("🗺️", "Realm Map", currentPage == FoldedPage.REALM_MAP) {
+                    currentPage = FoldedPage.REALM_MAP
                     scope.launch { drawerState.close() }
                 }
             }
@@ -480,16 +480,16 @@ private fun FoldedLayout(
                     title = {
                         Text(
                             when (currentPage) {
-                                FoldedPage.CONNECTION -> "DRAGON SCALE"
-                                FoldedPage.TUNNEL_STATUS -> "TUNNEL STATUS"
-                                FoldedPage.ROUTING_LOG -> "ROUTING LOG"
-                                FoldedPage.THREAT_MAP -> "THREAT MAP"
+                                FoldedPage.CONNECTION -> "SOVEREIGN KEEP"
+                                FoldedPage.TUNNEL_STATUS -> "BATTLEMENT STATUS"
+                                FoldedPage.ROUTING_LOG -> "SCRIBE'S LOG"
+                                FoldedPage.REALM_MAP -> "REALM MAP"
                             },
                             style = MaterialTheme.typography.titleLarge.copy(
-                                letterSpacing = 4.sp,
+                                letterSpacing = 2.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = DragonCyan
+                            color = KeepGold
                         )
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -546,7 +546,7 @@ private fun FoldedLayout(
                         EnhancedRoutingLog(logEntries)
                     }
                 }
-                FoldedPage.THREAT_MAP -> {
+                FoldedPage.REALM_MAP -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -569,14 +569,14 @@ private fun DrawerMenuItem(icon: String, label: String, selected: Boolean, onCli
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (selected) DragonCyan else TextSecondary
+                color = if (selected) KeepGold else TextSecondary
             )
         },
         selected = selected,
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         colors = NavigationDrawerItemDefaults.colors(
-            selectedContainerColor = DragonCyan.copy(alpha = 0.1f),
+            selectedContainerColor = KeepGold.copy(alpha = 0.12f),
             unselectedContainerColor = Color.Transparent
         )
     )
@@ -602,7 +602,7 @@ private fun SwipeableStatsPanel(
 ) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
-    val pageLabels = listOf("STATUS", "LOG", "MAP")
+    val pageLabels = listOf("BATTLEMENT", "SCRIBE", "REALM")
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Tab indicators
@@ -621,10 +621,10 @@ private fun SwipeableStatsPanel(
                     Text(
                         label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 2.sp,
+                            letterSpacing = 1.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                         ),
-                        color = if (isSelected) DragonCyan else TextMuted
+                        color = if (isSelected) KeepGold else TextMuted
                     )
                 }
                 if (index < pageLabels.lastIndex) {
@@ -647,7 +647,7 @@ private fun SwipeableStatsPanel(
                         .size(if (pagerState.currentPage == index) 8.dp else 6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (pagerState.currentPage == index) DragonCyan else TextMuted
+                            if (pagerState.currentPage == index) KeepGold else TextMuted
                         )
                 )
             }
@@ -695,7 +695,9 @@ fun ConnectionPanel(
     val statusColor by animateColorAsState(
         targetValue = when {
             isConnected -> StatusConnected
-            statusMessage.contains("Connecting") || statusMessage.contains("Registering") -> StatusConnecting
+            statusMessage.contains("Lowering", ignoreCase = true) ||
+                statusMessage.contains("Registering", ignoreCase = true) ||
+                statusMessage.contains("Fealty", ignoreCase = true) -> StatusConnecting
             else -> StatusDisconnected
         },
         animationSpec = tween(500),
@@ -706,14 +708,14 @@ fun ConnectionPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
-        // Status indicator
+        // Fortress status
         Text(
             text = statusMessage.uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 3.sp),
+            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp),
             color = statusColor
         )
 
-        // Shield icon area with glow
+        // Keep crest with glow (drawbridge / castle)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(200.dp)
@@ -742,56 +744,64 @@ fun ConnectionPanel(
                             colors = listOf(SurfaceCardElevated, SurfaceCard)
                         )
                     )
-                    .border(1.dp, statusColor.copy(alpha = 0.3f), CircleShape),
+                    .border(2.dp, KeepGold.copy(alpha = 0.35f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "🐉", fontSize = 64.sp)
+                Text(text = if (isConnected) "🛡️" else "🏰", fontSize = 64.sp)
             }
         }
 
-        // Connect / Register button
+        // Register / drawbridge controls
         if (!isRegistered) {
             Button(
                 onClick = onRegister,
-                modifier = Modifier.fillMaxWidth(0.7f).height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DragonViolet)
+                modifier = Modifier.fillMaxWidth(0.75f).height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = KeepCrimson)
             ) {
-                Text("REGISTER DEVICE", style = MaterialTheme.typography.labelLarge)
+                Text("SWEAR FEALTY", style = MaterialTheme.typography.labelLarge)
             }
         } else {
             Button(
                 onClick = onToggle,
-                modifier = Modifier.fillMaxWidth(0.7f).height(56.dp),
-                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(0.75f).height(56.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isConnected) DragonRed else DragonCyan,
-                    contentColor = SurfaceDeep
+                    containerColor = if (isConnected) KeepCrimson else KeepGold,
+                    contentColor = if (isConnected) TextPrimary else SurfaceDeep
                 )
             ) {
                 Text(
-                    text = if (isConnected) "DISCONNECT" else "CONNECT",
+                    text = if (isConnected) "RAISE DRAWBRIDGE" else "LOWER DRAWBRIDGE",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
         }
 
-        // Encryption badge
+        // Cipher scroll
         Card(
-            modifier = Modifier.fillMaxWidth(0.8f),
+            modifier = Modifier.fillMaxWidth(0.85f),
             shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceCard)
+            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+            border = androidx.compose.foundation.BorderStroke(1.dp, KeepGold.copy(alpha = 0.2f))
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("ENCRYPTION", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                Text("CASTLE CIPHERS", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Curve25519 • ChaCha20-Poly1305 • BLAKE2s",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = DragonCyan,
+                    color = KeepGold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (isConnected) "Battlements secure — full tunnel" else "Realm exposed — raise defenses",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isConnected) StatusConnected else TextSecondary,
                     textAlign = TextAlign.Center
                 )
             }
@@ -819,7 +829,7 @@ fun TunnelStatusCard(
         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("TUNNEL STATUS", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+            Text("BATTLEMENT STATUS", style = MaterialTheme.typography.labelLarge, color = KeepGold)
             Spacer(Modifier.height(12.dp))
 
             StatRow("Protocol", "WireGuard")
@@ -827,19 +837,19 @@ fun TunnelStatusCard(
             StatRow("Key Exchange", "Curve25519 (ECDH)")
             StatRow("Hash", "BLAKE2s")
             StatRow("Port", "51820/UDP")
-            StatRow("State", if (vpnState == Tunnel.State.UP) "🟢 UP" else "🔴 DOWN")
+            StatRow("Keep State", if (vpnState == Tunnel.State.UP) "🛡️ MOAT SECURE" else "⚠️ BREACH RISK")
 
             if (vpnState == Tunnel.State.UP) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 8.dp),
                     color = SurfaceCardElevated
                 )
-                Text("LIVE METRICS", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                Text("SUPPLY LINES", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 Spacer(Modifier.height(8.dp))
-                StatRow("Network", networkType)
-                StatRow("Last Handshake", lastHandshake)
-                StatRow("↓ Download", "${NetworkMonitor.formatBytes(rxBytes)} ($rxRate)")
-                StatRow("↑ Upload", "${NetworkMonitor.formatBytes(txBytes)} ($txRate)")
+                StatRow("Terrain", networkType)
+                StatRow("Last Courier", lastHandshake)
+                StatRow("↓ Inbound", "${NetworkMonitor.formatBytes(rxBytes)} ($rxRate)")
+                StatRow("↑ Outbound", "${NetworkMonitor.formatBytes(txBytes)} ($txRate)")
             }
         }
     }
@@ -857,12 +867,12 @@ fun EnhancedRoutingLog(logEntries: List<LogEntry>) {
         colors = CardDefaults.cardColors(containerColor = SurfaceCard)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("ROUTING LOG", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+            Text("SCRIBE'S LOG", style = MaterialTheme.typography.labelLarge, color = KeepGold)
             Spacer(Modifier.height(8.dp))
 
             if (logEntries.isEmpty()) {
                 Text(
-                    "No activity yet",
+                    "The parchment is blank — no courier yet",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextMuted
                 )
@@ -903,10 +913,10 @@ fun EnhancedRoutingLog(logEntries: List<LogEntry>) {
                                     fontSize = 11.sp
                                 ),
                                 color = when (entry.type) {
-                                    LogType.ERROR -> DragonRed
+                                    LogType.ERROR -> KeepCrimson
                                     LogType.TRAFFIC -> StatusConnected
-                                    LogType.NETWORK -> DragonViolet
-                                    LogType.DNS -> DragonCyan
+                                    LogType.NETWORK -> KeepMoss
+                                    LogType.DNS -> KeepGold
                                     LogType.INFO -> TextSecondary
                                 }
                             )

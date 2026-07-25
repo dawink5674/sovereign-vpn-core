@@ -14,20 +14,35 @@ android {
         applicationId = "com.sovereign.dragonscale"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Control Plane API base URL
         buildConfigField("String", "API_BASE_URL",
             "\"https://vpn-control-plane-vqkyeuhxnq-uc.a.run.app/\"")
+
+        // API key from local.properties (api.key=...) — never commit secrets
+        val localProps = rootProject.file("local.properties")
+        val apiKey = if (localProps.exists()) {
+            localProps.readLines()
+                .firstOrNull { it.startsWith("api.key=") }
+                ?.substringAfter("api.key=")
+                ?.trim()
+                .orEmpty()
+        } else {
+            ""
+        }
+        buildConfigField("String", "API_KEY", "\"${apiKey.replace("\"", "\\\"")}\"")
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Debug-signed release for personal sideload (no upload keystore)
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

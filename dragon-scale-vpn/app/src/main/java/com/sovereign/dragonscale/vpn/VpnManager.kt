@@ -124,13 +124,8 @@ class VpnManager(private val context: Context) {
             endpoint = serverConfig.endpoint
         )
 
-        // If the live server sent us a private key via clientConfig,
-        // store it (overrides client-generated key with server-generated one)
-        body.clientConfig?.let { conf ->
-            parseConfValue(conf, "PrivateKey")?.let { serverPrivateKey ->
-                encryptedPrefs.storePrivateKey(serverPrivateKey)
-            }
-        }
+        // Zero-trust: NEVER accept a server-supplied private key.
+        // The client-generated key is the only private key allowed on device.
 
         return Result.success(serverConfig)
     }
@@ -189,12 +184,15 @@ class VpnManager(private val context: Context) {
         val serverEndpoint = encryptedPrefs.getServerEndpoint()
             ?: "35.206.67.49:51820"  // fallback
 
-        val wgInterface = Interface.Builder()
+        // Full-tunnel kill-switch style routing: all traffic through the keep
+        val dnsServers = listOf("1.1.1.1", "1.0.0.1")
+        val ifaceBuilder = Interface.Builder()
             .parsePrivateKey(privateKey)
             .addAddress(InetNetwork.parse(assignedIP))
-            .addDnsServer(InetAddress.getByName("1.1.1.1"))
-            .addDnsServer(InetAddress.getByName("1.0.0.1"))
-            .build()
+        for (dns in dnsServers) {
+            ifaceBuilder.addDnsServer(InetAddress.getByName(dns))
+        }
+        val wgInterface = ifaceBuilder.build()
 
         val wgPeer = Peer.Builder()
             .parsePublicKey(serverPublicKey)
@@ -209,6 +207,27 @@ class VpnManager(private val context: Context) {
             .setInterface(wgInterface)
             .addPeer(wgPeer)
             .build()
+    }
+
+    /**
+     * Rotate credentials: wipe local keys and re-register with a fresh keypair.
+     * Functional security: limits long-lived key exposure.
+     */
+    suspend fun rotateAndReregister(deviceName: String): Result<ServerConfig> {
+        return withContext(Dispatchers.IO) {
+            try {
+                // Bring tunnel down first if up
+                currentTunnel?.let { t ->
+                    try {
+                        backend.setState(t, Tunnel.State.DOWN, null)
+                    } catch (_: Exception) { }
+                }
+                cryptoManager.clearKeys()
+                attemptRegistration(deviceName)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
     }
 
     /**

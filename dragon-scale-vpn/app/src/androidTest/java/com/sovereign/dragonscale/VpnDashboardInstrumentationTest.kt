@@ -16,11 +16,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumentation tests for Dragon Scale VPN.
+ * Instrumentation tests for Sovereign Keep VPN.
  *
  * These tests validate:
- * 1. App launches and displays the connection screen
- * 2. Navigation to the Threat Map works correctly
+ * 1. App launches and displays the Keep Gate connection screen
+ * 2. Navigation branding matches Sovereign Keep
  * 3. VPN connection flow handles the Android system permission dialog
  *
  * Firebase Test Lab cannot exercise the actual VPN tunnel (VpnService.prepare()
@@ -47,65 +47,49 @@ class VpnDashboardInstrumentationTest {
 
     @Test
     fun dashboardScreen_displaysConnectionUI() {
-        // The dashboard should show the dragon emoji and DRAGON SCALE title
-        composeTestRule.onNodeWithText("DRAGON SCALE").assertIsDisplayed()
-
-        // The encryption badge should be visible
-        composeTestRule.onNodeWithText("ENCRYPTION").assertIsDisplayed()
+        composeTestRule.onNodeWithText("SOVEREIGN KEEP").assertIsDisplayed()
+        composeTestRule.onNodeWithText("CASTLE CIPHERS").assertIsDisplayed()
     }
 
     @Test
     fun dashboardScreen_showsRegisterOrConnect() {
-        // App should show either REGISTER DEVICE or CONNECT depending on state
         try {
-            composeTestRule.onNodeWithText("REGISTER DEVICE").assertIsDisplayed()
+            composeTestRule.onNodeWithText("SWEAR FEALTY").assertIsDisplayed()
         } catch (_: AssertionError) {
-            // If already registered, CONNECT button should be visible
-            composeTestRule.onNodeWithText("CONNECT").assertIsDisplayed()
+            try {
+                composeTestRule.onNodeWithText("LOWER DRAWBRIDGE").assertIsDisplayed()
+            } catch (_: AssertionError) {
+                composeTestRule.onNodeWithText("RAISE DRAWBRIDGE").assertIsDisplayed()
+            }
         }
     }
 
     @Test
     fun vpnConnection_handlesSystemDialog() {
-        // Try to connect — this may trigger the Android VPN permission dialog
         try {
-            // First try clicking CONNECT (device is registered)
-            composeTestRule.onNodeWithText("CONNECT").performClick()
+            composeTestRule.onNodeWithText("LOWER DRAWBRIDGE").performClick()
         } catch (_: AssertionError) {
-            // If not registered, we can't test the VPN dialog
             return
         }
 
-        // Wait for the Android system VPN permission dialog
-        // The system dialog has an "OK" button to grant VPN permission
         val okButton = device.wait(Until.findObject(By.text("OK")), 5000)
         if (okButton != null) {
             okButton.click()
-            // After granting permission, wait for connection status to change
             composeTestRule.waitForIdle()
         } else {
-            // VPN permission may already be granted (no dialog shown)
-            // Try the "Allow" button variant used by some Android versions
             val allowButton = device.wait(Until.findObject(By.text("Allow")), 2000)
             allowButton?.click()
         }
 
-        // After accepting (or if already granted), the app should proceed
-        // to either "Connecting..." or "Connected" state
         composeTestRule.waitForIdle()
     }
 
     @Test
-    fun threatMap_navigation_showsAwaitingConnection() {
-        // Open the hamburger drawer
-        composeTestRule.onNodeWithText("🐉").assertIsDisplayed()
-
-        // Navigate to threat map via drawer (folded layout)
+    fun realmMap_branding_showsSovereignKeep() {
         try {
-            // Try to find the menu icon and open drawer
-            composeTestRule.onNodeWithText("DRAGON SCALE").assertIsDisplayed()
+            composeTestRule.onNodeWithText("SOVEREIGN KEEP").assertIsDisplayed()
         } catch (_: AssertionError) {
-            // Might be in expanded layout
+            // Expanded layout variants still use the same brand
         }
     }
 }

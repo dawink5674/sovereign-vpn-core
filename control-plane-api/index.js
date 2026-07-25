@@ -5,7 +5,7 @@ const { Client } = require('ssh2');
 const app = express();
 const PORT = process.env.PORT || 8080;
 
-// Server config — in production, pull from Secret Manager
+// Server config — prefer env; hardcoded values are last-resort fallbacks for local dev
 const SERVER_PUBLIC_KEY = process.env.SERVER_PUBLIC_KEY || 'G1ReQCSgRG/MdfF5/SMrcnU+lKQMlwkr9aIA7/ZK5WI=';
 const SERVER_ENDPOINT = process.env.SERVER_ENDPOINT || '35.206.67.49:51820';
 const VPN_SUBNET = '10.66.66';
@@ -13,16 +13,86 @@ const DNS_SERVERS = '1.1.1.1, 1.0.0.1';
 
 // SSH config for WireGuard server — set as Cloud Run env vars
 const WG_SSH_HOST = process.env.WG_SSH_HOST || '35.206.67.49';
-const WG_SSH_PORT = parseInt(process.env.WG_SSH_PORT || '22');
+const WG_SSH_PORT = parseInt(process.env.WG_SSH_PORT || '22', 10);
 const WG_SSH_USER = process.env.WG_SSH_USER || 'root';
 const WG_SSH_KEY = process.env.WG_SSH_KEY || ''; // base64-encoded private key
 const WG_INTERFACE = process.env.WG_INTERFACE || 'wg0';
 
-app.use(express.json());
+// API authentication — required for all /api/peers* routes
+const API_KEY = process.env.API_KEY || '';
 
-// In-memory peer store (replace with Firestore in production)
+app.use(express.json({ limit: '32kb' }));
+
+// In-memory peer store (Cloud Run is ephemeral; sync from wg show on boot when SSH works)
 const peers = new Map();
 let nextIP = 2; // .1 is the server
+
+// Simple rate limit: max registrations per IP per window
+const rateBuckets = new Map();
+const RATE_LIMIT = 10;
+const RATE_WINDOW_MS = 60_000;
+
+// WireGuard Curve25519 public keys are 32 bytes → 44-char base64 with padding
+const WG_KEY_RE = /^[A-Za-z0-9+/]{42,44}={0,2}$/;
+
+function isValidWgKey(key) {
+  if (typeof key !== 'string' || !WG_KEY_RE.test(key)) return false;
+  try {
+    return Buffer.from(key, 'base64').length === 32;
+  } catch {
+    return false;
+  }
+}
+
+function isValidAssignedIp(ipCidr) {
+  // Expect 10.66.66.N/32
+  return typeof ipCidr === 'string' && /^10\.66\.66\.(?:[2-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-4])\/32$/.test(ipCidr);
+}
+
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  let bucket = rateBuckets.get(ip);
+  if (!bucket || now - bucket.start > RATE_WINDOW_MS) {
+    bucket = { start: now, count: 0 };
+    rateBuckets.set(ip, bucket);
+  }
+  bucket.count += 1;
+  return bucket.count <= RATE_LIMIT;
+}
+
+// ---------------------------------------------------------------------------
+// Auth middleware — Bearer token or X-API-Key
+// ---------------------------------------------------------------------------
+function requireAuth(req, res, next) {
+  if (!API_KEY) {
+    console.error('API_KEY is not configured — refusing peer operations');
+    return res.status(503).json({ error: 'API authentication not configured' });
+  }
+
+  const header = req.headers.authorization || '';
+  const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const xKey = (req.headers['x-api-key'] || '').toString().trim();
+  const provided = bearer || xKey;
+
+  if (!provided || provided.length !== API_KEY.length) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  // Constant-time compare
+  const a = Buffer.from(provided);
+  const b = Buffer.from(API_KEY);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  return next();
+}
 
 // ---------------------------------------------------------------------------
 // SSH helper — execute a command on the WireGuard server
@@ -44,8 +114,7 @@ function sshExec(command, stdinData = null) {
           return reject(err);
         }
 
-        // If we need to pipe data to stdin (e.g. preshared key)
-        if (stdinData) {
+        if (stdinData != null) {
           stream.stdin.write(stdinData);
           stream.stdin.end();
         }
@@ -66,7 +135,6 @@ function sshExec(command, stdinData = null) {
 
     conn.on('error', (err) => reject(err));
 
-    // Decode base64 private key
     let privateKey;
     try {
       privateKey = Buffer.from(WG_SSH_KEY, 'base64').toString('utf-8');
@@ -85,24 +153,32 @@ function sshExec(command, stdinData = null) {
 }
 
 // ---------------------------------------------------------------------------
-// Apply a peer to the live WireGuard interface via SSH
-// Uses `wg set` which adds the peer without restarting the interface
+// Apply a peer via SSH without shell-interpolating untrusted key material
+// Keys are validated then written via base64 pipes (stdin → remote files).
 // ---------------------------------------------------------------------------
 async function applyPeerToServer(publicKey, presharedKey, assignedIP) {
+  if (!isValidWgKey(publicKey) || !isValidWgKey(presharedKey) || !isValidAssignedIp(assignedIP)) {
+    return { success: false, error: 'Invalid peer parameters' };
+  }
+
   try {
-    // wg set requires the preshared key via a file/pipe
-    // We use a temp file approach: echo key > /tmp/psk && wg set ... && rm /tmp/psk
-    const pskFile = `/tmp/psk_${Date.now()}`;
-    const commands = [
-      `echo '${presharedKey}' > ${pskFile}`,
-      `sudo wg set ${WG_INTERFACE} peer ${publicKey} preshared-key ${pskFile} allowed-ips ${assignedIP}`,
-      `rm -f ${pskFile}`,
-    ].join(' && ');
+    const token = crypto.randomBytes(8).toString('hex');
+    const pskFile = `/tmp/psk_${token}`;
+    const pubFile = `/tmp/pub_${token}`;
 
-    await sshExec(commands);
-    console.log(`✅ Peer ${publicKey.substring(0, 8)}... applied to ${WG_INTERFACE}`);
+    // Stage public key and PSK as files (content via stdin, not argv)
+    await sshExec(`cat > ${pskFile}`, `${presharedKey}\n`);
+    await sshExec(`cat > ${pubFile}`, `${publicKey}\n`);
 
-    // Also ensure IP forwarding and NAT (idempotent)
+    // Read keys from files into wg set — public key from file via command substitution of validated path only
+    // Paths use only hex token (safe). Interface name is from trusted env.
+    const iface = WG_INTERFACE.replace(/[^a-zA-Z0-9]/g, '');
+    await sshExec(
+      `sudo wg set ${iface} peer "$(tr -d '\\n' < ${pubFile})" preshared-key ${pskFile} allowed-ips ${assignedIP} && rm -f ${pskFile} ${pubFile}`
+    );
+
+    console.log(`Peer ${publicKey.substring(0, 8)}... applied to ${iface}`);
+
     await sshExec([
       'sudo sysctl -q -w net.ipv4.ip_forward=1',
       `sudo iptables -t nat -C POSTROUTING -s ${VPN_SUBNET}.0/24 -o ens4 -j MASQUERADE 2>/dev/null || sudo iptables -t nat -A POSTROUTING -s ${VPN_SUBNET}.0/24 -o ens4 -j MASQUERADE`,
@@ -110,27 +186,75 @@ async function applyPeerToServer(publicKey, presharedKey, assignedIP) {
 
     return { success: true };
   } catch (err) {
-    console.error(`⚠️  SSH apply failed: ${err.message}`);
+    console.error(`SSH apply failed: ${err.message}`);
     return { success: false, error: err.message };
   }
 }
 
-// ---------------------------------------------------------------------------
-// Remove a peer from the live WireGuard interface via SSH
-// ---------------------------------------------------------------------------
 async function removePeerFromServer(publicKey) {
+  if (!isValidWgKey(publicKey)) {
+    return { success: false, error: 'Invalid public key' };
+  }
+
   try {
-    await sshExec(`sudo wg set ${WG_INTERFACE} peer ${publicKey} remove`);
-    console.log(`✅ Peer ${publicKey.substring(0, 8)}... removed from ${WG_INTERFACE}`);
+    const token = crypto.randomBytes(8).toString('hex');
+    const pubFile = `/tmp/pub_rm_${token}`;
+    await sshExec(`cat > ${pubFile}`, `${publicKey}\n`);
+    const iface = WG_INTERFACE.replace(/[^a-zA-Z0-9]/g, '');
+    await sshExec(
+      `sudo wg set ${iface} peer "$(tr -d '\\n' < ${pubFile})" remove && rm -f ${pubFile}`
+    );
+    console.log(`Peer ${publicKey.substring(0, 8)}... removed from ${iface}`);
     return { success: true };
   } catch (err) {
-    console.error(`⚠️  SSH remove failed: ${err.message}`);
+    console.error(`SSH remove failed: ${err.message}`);
     return { success: false, error: err.message };
   }
 }
 
 // ---------------------------------------------------------------------------
-// Health check — Cloud Run readiness probe
+// Boot: optional sync of nextIP / peer keys from live wg show
+// ---------------------------------------------------------------------------
+async function syncFromWireGuard() {
+  if (!WG_SSH_KEY) {
+    console.log('SSH not configured — skip peer sync');
+    return;
+  }
+  try {
+    const out = await sshExec(`sudo wg show ${WG_INTERFACE.replace(/[^a-zA-Z0-9]/g, '')} dump`);
+    // dump: first line server, then peers: public_key psk endpoint allowed_ips ...
+    const lines = out.split('\n').slice(1).filter(Boolean);
+    let maxHost = 1;
+    for (const line of lines) {
+      const parts = line.split('\t');
+      const pub = parts[0];
+      const allowed = parts[3] || '';
+      if (!isValidWgKey(pub)) continue;
+      const m = allowed.match(/10\.66\.66\.(\d+)/);
+      if (m) {
+        const host = parseInt(m[1], 10);
+        if (host > maxHost) maxHost = host;
+      }
+      if (!peers.has(pub)) {
+        peers.set(pub, {
+          name: `synced-${pub.substring(0, 8)}`,
+          publicKey: pub,
+          assignedIP: allowed.includes('/32') ? allowed.split(',')[0] : `${allowed}/32`,
+          presharedKey: null,
+          createdAt: new Date().toISOString(),
+          synced: true,
+        });
+      }
+    }
+    nextIP = Math.max(nextIP, maxHost + 1);
+    console.log(`Synced ${lines.length} peers from WireGuard; nextIP=${nextIP}`);
+  } catch (err) {
+    console.warn(`Peer sync failed: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Health check — Cloud Run readiness probe (no secrets)
 // ---------------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {
   res.status(200).json({
@@ -138,54 +262,48 @@ app.get('/api/health', (_req, res) => {
     service: 'sovereign-vpn-control-plane',
     activePeers: peers.size,
     sshConfigured: !!WG_SSH_KEY,
+    authConfigured: !!API_KEY,
     timestamp: new Date().toISOString(),
   });
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/peers — Zero-Trust peer provisioning
-//
-// The client generates its own keypair locally and sends ONLY the public key.
-// The server NEVER sees the client's private key.
-//
-// After registration, the peer is automatically applied to the WireGuard
-// server via SSH so traffic can flow immediately.
+// POST /api/peers — Zero-Trust peer provisioning (auth required)
 // ---------------------------------------------------------------------------
-app.post('/api/peers', async (req, res) => {
+app.post('/api/peers', requireAuth, async (req, res) => {
   try {
-    const { name, publicKey } = req.body;
-
-    if (!name || typeof name !== 'string' || name.trim().length === 0) {
-      return res.status(400).json({ error: 'Peer name is required' });
+    const ip = clientIp(req);
+    if (!checkRateLimit(ip)) {
+      return res.status(429).json({ error: 'Rate limit exceeded' });
     }
 
-    if (!publicKey || typeof publicKey !== 'string') {
-      return res.status(400).json({ error: 'Client public key (base64) is required' });
+    const { name, publicKey } = req.body || {};
+
+    if (!name || typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 64) {
+      return res.status(400).json({ error: 'Peer name is required (1–64 chars)' });
     }
 
-    // Validate base64 key is 44 chars (32 bytes base64-encoded)
-    const keyBuffer = Buffer.from(publicKey, 'base64');
-    if (keyBuffer.length !== 32) {
+    if (!isValidWgKey(publicKey)) {
       return res.status(400).json({
-        error: 'Invalid public key: must be 32 bytes (Curve25519)',
+        error: 'Invalid public key: must be 32-byte Curve25519 base64',
       });
     }
 
-    // Reject duplicate registrations
     if (peers.has(publicKey)) {
       return res.status(409).json({ error: 'Peer with this public key already exists' });
     }
 
-    // Assign internal VPN IP
-    const clientIP = `${VPN_SUBNET}.${nextIP}`;
-    nextIP++;
+    if (nextIP > 254) {
+      return res.status(507).json({ error: 'VPN subnet exhausted' });
+    }
 
-    // Generate pre-shared key (symmetric, for post-quantum defense-in-depth)
+    const clientIP = `${VPN_SUBNET}.${nextIP}`;
+    nextIP += 1;
+
     const presharedKey = crypto.randomBytes(32).toString('base64');
 
-    // Store peer
     const peer = {
-      name: name.trim(),
+      name: name.trim().replace(/[^\w\s.\-@]/g, ''),
       publicKey,
       assignedIP: `${clientIP}/32`,
       presharedKey,
@@ -193,10 +311,8 @@ app.post('/api/peers', async (req, res) => {
     };
     peers.set(publicKey, peer);
 
-    // Apply peer to WireGuard server via SSH (non-blocking for response)
     const sshResult = await applyPeerToServer(publicKey, presharedKey, `${clientIP}/32`);
 
-    // Return everything the client needs to build its own config
     res.status(201).json({
       message: `Peer "${peer.name}" registered`,
       peer: {
@@ -212,7 +328,8 @@ app.post('/api/peers', async (req, res) => {
         allowedIPs: '0.0.0.0/0, ::/0',
         persistentKeepalive: 25,
       },
-      serverPeerBlock: `\n[Peer]\n# ${peer.name}\nPublicKey = ${publicKey}\nPresharedKey = ${presharedKey}\nAllowedIPs = ${clientIP}/32\n`,
+      // Avoid multiline peer blocks in JSON (some mobile parsers choke)
+      serverPeerBlock: `[Peer] # ${peer.name} PublicKey=${publicKey} AllowedIPs=${clientIP}/32`,
       serverApplied: sshResult.success,
     });
   } catch (err) {
@@ -222,9 +339,9 @@ app.post('/api/peers', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// GET /api/peers — List all active peers (no secrets exposed)
+// GET /api/peers — List peers (auth required, no secrets)
 // ---------------------------------------------------------------------------
-app.get('/api/peers', (_req, res) => {
+app.get('/api/peers', requireAuth, (_req, res) => {
   const peerList = Array.from(peers.values()).map(({ name, publicKey, assignedIP, createdAt }) => ({
     name,
     publicKey,
@@ -236,20 +353,30 @@ app.get('/api/peers', (_req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// DELETE /api/peers/:publicKey — Revoke a peer
+// DELETE /api/peers/:publicKey — Revoke a peer (auth required)
 // ---------------------------------------------------------------------------
-app.delete('/api/peers/:publicKey', async (req, res) => {
-  const { publicKey } = req.params;
-  const decoded = decodeURIComponent(publicKey);
+app.delete('/api/peers/:publicKey', requireAuth, async (req, res) => {
+  const decoded = decodeURIComponent(req.params.publicKey);
+
+  if (!isValidWgKey(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key' });
+  }
 
   if (!peers.has(decoded)) {
+    // Still attempt WG remove for orphan cleanup
+    const sshResult = await removePeerFromServer(decoded);
+    if (sshResult.success) {
+      return res.status(200).json({
+        message: 'Peer removed from WireGuard (was not in memory store)',
+        serverRemoved: true,
+      });
+    }
     return res.status(404).json({ error: 'Peer not found' });
   }
 
   const peer = peers.get(decoded);
   peers.delete(decoded);
 
-  // Remove peer from WireGuard server via SSH
   const sshResult = await removePeerFromServer(decoded);
 
   res.status(200).json({
@@ -266,5 +393,7 @@ app.delete('/api/peers/:publicKey', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`Control Plane API listening on port ${PORT}`);
   console.log(`Zero-Trust mode: clients generate their own keys`);
-  console.log(`SSH auto-apply: ${WG_SSH_KEY ? 'ENABLED' : 'DISABLED (set WG_SSH_KEY to enable)'}`);
+  console.log(`Auth: ${API_KEY ? 'ENABLED' : 'DISABLED (set API_KEY)'}`);
+  console.log(`SSH auto-apply: ${WG_SSH_KEY ? 'ENABLED' : 'DISABLED (set WG_SSH_KEY)'}`);
+  syncFromWireGuard().catch((e) => console.warn(e.message));
 });

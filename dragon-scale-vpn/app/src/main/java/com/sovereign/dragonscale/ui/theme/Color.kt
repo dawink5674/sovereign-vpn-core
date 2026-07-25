@@ -2,34 +2,43 @@ package com.sovereign.dragonscale.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ---- Dragon Scale Cyber Palette ----
-// Dark, muted base with neon accent highlights
+// ---- Sovereign Keep — Medieval Castle Defense Palette ----
 
-// Primary — Electric Cyan
-val DragonCyan = Color(0xFF00E5FF)
-val DragonCyanDim = Color(0xFF0097A7)
-val DragonCyanGlow = Color(0x4000E5FF)
+// Primary — Banner crimson & forge gold
+val KeepCrimson = Color(0xFFB33A3A)
+val KeepCrimsonDim = Color(0xFF7A2424)
+val KeepGold = Color(0xFFC9A227)
+val KeepGoldDim = Color(0xFF8A7018)
+val KeepGoldGlow = Color(0x40C9A227)
 
-// Secondary — Plasma Violet
-val DragonViolet = Color(0xFFBB86FC)
-val DragonVioletDim = Color(0xFF7C4DFF)
+// Secondary — Moss & cold iron
+val KeepMoss = Color(0xFF4A6B4A)
+val KeepIron = Color(0xFF6B7280)
+val KeepSteel = Color(0xFF9CA3AF)
 
-// Tertiary — Threat Red (for disconnect / errors)
-val DragonRed = Color(0xFFFF1744)
-val DragonRedDim = Color(0xFFD50000)
-
-// Surface layers (deep dark)
-val SurfaceDeep = Color(0xFF0A0E14)
-val SurfaceDark = Color(0xFF111820)
-val SurfaceCard = Color(0xFF1A2332)
-val SurfaceCardElevated = Color(0xFF1E2A3A)
+// Surface — night stone & parchment
+val SurfaceDeep = Color(0xFF0B0A09)
+val SurfaceDark = Color(0xFF141210)
+val SurfaceCard = Color(0xFF1C1814)
+val SurfaceCardElevated = Color(0xFF252019)
+val Parchment = Color(0xFFE8D5A3)
+val ParchmentDim = Color(0xFFC4B07A)
 
 // On-surface text
-val TextPrimary = Color(0xFFE8ECF0)
-val TextSecondary = Color(0xFF8B95A5)
-val TextMuted = Color(0xFF4A5568)
+val TextPrimary = Color(0xFFF2E8D5)
+val TextSecondary = Color(0xFFB8A88A)
+val TextMuted = Color(0xFF6B6254)
 
-// Status
-val StatusConnected = Color(0xFF00E676)
-val StatusDisconnected = Color(0xFFFF5252)
-val StatusConnecting = Color(0xFFFFAB00)
+// Status — fortress states
+val StatusConnected = Color(0xFF3D8B5A)      // Moat secure
+val StatusDisconnected = Color(0xFFA63D3D)   // Breach
+val StatusConnecting = Color(0xFFC9A227)     // Raising drawbridge
+
+// Legacy aliases (map old cyber names so partial refs compile during transition)
+val DragonCyan = KeepGold
+val DragonCyanDim = KeepGoldDim
+val DragonCyanGlow = KeepGoldGlow
+val DragonViolet = KeepCrimson
+val DragonVioletDim = KeepCrimsonDim
+val DragonRed = KeepCrimson
+val DragonRedDim = KeepCrimsonDim

@@ -4,18 +4,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
-private val DragonScaleColorScheme = darkColorScheme(
-    primary = DragonCyan,
+private val SovereignKeepColorScheme = darkColorScheme(
+    primary = KeepGold,
     onPrimary = SurfaceDeep,
-    primaryContainer = DragonCyanDim,
+    primaryContainer = KeepGoldDim,
     onPrimaryContainer = TextPrimary,
 
-    secondary = DragonViolet,
-    onSecondary = SurfaceDeep,
-    secondaryContainer = DragonVioletDim,
+    secondary = KeepCrimson,
+    onSecondary = TextPrimary,
+    secondaryContainer = KeepCrimsonDim,
     onSecondaryContainer = TextPrimary,
 
-    tertiary = DragonRed,
+    tertiary = KeepMoss,
     onTertiary = TextPrimary,
 
     background = SurfaceDeep,
@@ -26,7 +26,7 @@ private val DragonScaleColorScheme = darkColorScheme(
     surfaceVariant = SurfaceCard,
     onSurfaceVariant = TextSecondary,
 
-    error = DragonRed,
+    error = StatusDisconnected,
     onError = TextPrimary,
 
     outline = TextMuted,
@@ -35,7 +35,7 @@ private val DragonScaleColorScheme = darkColorScheme(
 @Composable
 fun DragonScaleTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = DragonScaleColorScheme,
+        colorScheme = SovereignKeepColorScheme,
         typography = DragonScaleTypography,
         content = content
     )
