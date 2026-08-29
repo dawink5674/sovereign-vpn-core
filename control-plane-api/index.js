@@ -362,6 +362,11 @@ app.delete('/api/peers/:publicKey', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'Invalid public key' });
   }
 
+  // Strict regex validation for public key format
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(decoded)) {
+    return res.status(400).json({ error: 'Invalid public key format' });
+  }
+
   if (!peers.has(decoded)) {
     // Still attempt WG remove for orphan cleanup
     const sshResult = await removePeerFromServer(decoded);
